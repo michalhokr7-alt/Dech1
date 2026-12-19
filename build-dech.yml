@@ -1,0 +1,61 @@
+name: Build Dech
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rozbalit ZIP do složky src
+        run: |
+          ZIP=$(ls *.zip | head -n 1)
+          echo "Rozbaluji: $ZIP"
+          mkdir -p src
+          unzip -oq "$ZIP" -d src
+          # kdyby byl projekt v jedné podsložce, posune se o úroveň výš
+          if [ ! -f src/gradlew ]; then
+            SUB=$(find src -maxdepth 2 -name gradlew -printf '%h\n' | head -n 1)
+            if [ -n "$SUB" ]; then
+              cp -a "$SUB"/. src/
+            fi
+          fi
+          ls -la src
+
+      - name: Nastavit JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Přijmout licence Androidu
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Sestavit APK
+        working-directory: src
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../Dech.apk
+
+      - name: Uložit APK jako artefakt
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dech-APK
+          path: Dech.apk
+
+      - name: Vystavit v Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Dech (poslední sestavení)
+          files: Dech.apk
+          make_latest: true
